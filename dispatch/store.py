@@ -36,6 +36,23 @@ CREATE TABLE IF NOT EXISTS diversions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_pending_diversion
     ON diversions (trip) WHERE status = 'pending';
+CREATE TABLE IF NOT EXISTS seat_catalogs (
+    vehicle TEXT PRIMARY KEY,
+    catalog TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS seating_batches (
+    trip TEXT NOT NULL REFERENCES trips (trip),
+    batch TEXT NOT NULL,
+    vehicle TEXT NOT NULL,
+    reservations TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'effective', 'conflict')),
+    reason TEXT,
+    blocked TEXT NOT NULL DEFAULT '[]',
+    decision TEXT,
+    PRIMARY KEY (trip, batch)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pending_seating_batch
+    ON seating_batches (trip) WHERE status = 'pending';
 '''
 
 

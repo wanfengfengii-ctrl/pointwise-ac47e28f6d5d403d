@@ -2,6 +2,7 @@ import argparse
 
 from dispatch.diversions import divert_trip
 from dispatch.publication import route_status
+from dispatch.seating import issue_seating, register_seats, seating_status
 from dispatch.store import DispatchStore
 from dispatch.trips import open_trip
 from dispatch.vehicle_client import VehicleClient
@@ -41,11 +42,26 @@ def serve_dispatch(db_path, vehicle_url, port=8090, *, seed=True):
             store, client, field(body, 'trip'), field(body, 'revision'), field(body, 'request')
         )
 
+    def seats(body):
+        return register_seats(store, client, field(body, 'vehicle'), body.get('seats'))
+
+    def issue(body):
+        return issue_seating(
+            store, client, field(body, 'trip'), field(body, 'batch'), body.get('reservations'),
+        )
+
+    def seating(body):
+        batch = field(body, 'batch') if 'batch' in body else None
+        return seating_status(store, field(body, 'trip'), batch)
+
     return make_server({
         '/define_route': define,
         '/open_trip': open_route,
         '/route_status': status,
         '/divert_trip': divert,
+        '/register_seats': seats,
+        '/issue_seating': issue,
+        '/seating_status': seating,
     }, port)
 
 

@@ -10,9 +10,13 @@ from onboard.announcements import list_announcements
 from onboard.commitments import list_commitments
 from onboard.requests import confirm_stop, read_confirmation
 from onboard.route_changes import apply_diversion
+from onboard.seating import (
+    board_passenger, list_assignments, load_seating, read_manifest, register_seats,
+)
 from review.readback import read_review
 from route.revisions import Revision
 from transport import ApiError, array, field, make_server, run_server, text
+from seating.requests import read_reservations
 
 
 def _removed_keys(payload):
@@ -49,6 +53,58 @@ def serve_vehicle(db_path, port=8091, *, before_announcement=None):
         with store.connect(write=True) as db:
             return apply_diversion(db, trip, request, base, target, removed)
 
+    def register_vehicle_seats(body):
+        with store.connect(write=True) as db:
+            return register_seats(db, field(body, 'vehicle'), body.get('seats'))
+
+    def internal_load_seating(body):
+        trip = field(body, 'trip')
+        batch = field(body, 'batch')
+        vehicle = field(body, 'vehicle')
+        reservations = read_reservations(body.get('reservations'))
+        assignments = array(body.get('assignments'), 'assignments')
+        fixed = array(body.get('fixed'), 'fixed')
+        with store.connect(write=True) as db:
+            return load_seating(
+                db, trip, batch, vehicle, body.get('catalog'), reservations, assignments, fixed,
+            )
+
+    def internal_read_seating(body):
+        with store.connect() as db:
+            return read_manifest(db, field(body, 'trip'))
+
+    def seating_manifest(db, trip):
+        try:
+            return read_manifest(db, trip)
+        except ApiError as error:
+            if error.code != 'catalog_not_found':
+                raise
+            progress = read_progress(db, trip)
+            return {
+                'trip': trip, 'vehicle': progress.loaded.vehicle, 'seats': [],
+                'assignments': list_assignments(db, trip),
+            }
+
+    def board(body):
+        with store.connect(write=True) as db:
+            return board_passenger(db, field(body, 'trip'), field(body, 'reservation'), None)
+
+    def seating(body):
+        trip = field(body, 'trip')
+        with store.connect() as db:
+            manifest = seating_manifest(db, trip)
+            if 'reservation' in body:
+                reservation = field(body, 'reservation')
+                selected = [
+                    row for row in manifest['assignments'] if row['reservation'] == reservation
+                ]
+                if not selected:
+                    raise ApiError(
+                        404, 'reservation_not_found', f'Unknown reservation {reservation}'
+                    )
+                manifest['assignments'] = selected
+            return manifest
+
     def confirm(body):
         return confirm_stop(
             store, field(body, 'trip'), field(body, 'occurrence'), field(body, 'request'),
@@ -71,6 +127,7 @@ def serve_vehicle(db_path, port=8091, *, before_announcement=None):
                 'arrivals': [asdict(row) for row in list_arrivals(db, trip)],
                 'speeches': [asdict(row) for row in list_announcements(db, trip)],
                 'commitments': [asdict(row) for row in list_commitments(db, trip)],
+                'seating': seating_manifest(db, trip),
             }
 
     def record_arrival(body):
@@ -88,6 +145,11 @@ def serve_vehicle(db_path, port=8091, *, before_announcement=None):
     return make_server({
         '/internal/load_trip': load,
         '/internal/divert_trip': divert,
+        '/internal/load_seating': internal_load_seating,
+        '/internal/read_seating': internal_read_seating,
+        '/register_seats': register_vehicle_seats,
+        '/board': board,
+        '/seating_status': seating,
         '/confirm_stop': confirm,
         '/confirmation_status': confirmation,
         '/vehicle_status': vehicle_status,

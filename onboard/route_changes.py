@@ -3,6 +3,7 @@ import json
 from driving.load import read_loaded_route, replace_remaining_route
 from driving.progress import read_progress
 from onboard.commitments import list_commitments
+from onboard.seating import apply_diversion_seating, protect_boarded_seats
 from transport import ApiError, encode
 
 
@@ -63,6 +64,10 @@ def _evaluate_and_apply(db, loaded, base, target, removed):
     facts = read_stop_change_facts(db, loaded.trip, removed)
     if facts:
         return 'promised_stop', list(dict.fromkeys(fact.occurrence for fact in facts))
+    # A rider already on board keeps the physical seat and the future alight duty.
+    seated_reason, seated_blocked = protect_boarded_seats(db, loaded.trip, target.calls)
+    if seated_reason is not None:
+        return seated_reason, seated_blocked
     try:
         replace_remaining_route(db, loaded, target)
     except ApiError as error:
@@ -75,4 +80,6 @@ def _evaluate_and_apply(db, loaded, base, target, removed):
         'ON CONFLICT(trip, occurrence, station) DO UPDATE SET generation = excluded.generation',
         [(loaded.trip, occurrence, station, loaded.generation + 1) for occurrence, station in removed],
     )
+    # Unboarded reservations whose stops disappear can no longer be honoured.
+    apply_diversion_seating(db, loaded.trip, target.calls)
     return None, []

@@ -67,6 +67,38 @@ CREATE TABLE IF NOT EXISTS reviews (
     trip TEXT PRIMARY KEY REFERENCES loaded_routes (trip),
     summary TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS seat_catalogs (
+    vehicle TEXT PRIMARY KEY,
+    catalog TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS seating_batches (
+    trip TEXT NOT NULL REFERENCES loaded_routes (trip),
+    batch TEXT NOT NULL,
+    vehicle TEXT NOT NULL,
+    reservations TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    PRIMARY KEY (trip, batch)
+);
+CREATE TABLE IF NOT EXISTS seating_assignments (
+    trip TEXT NOT NULL REFERENCES loaded_routes (trip),
+    reservation TEXT NOT NULL,
+    batch TEXT NOT NULL,
+    category TEXT NOT NULL,
+    board TEXT NOT NULL,
+    alight TEXT NOT NULL,
+    seat TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('assigned', 'boarded', 'alighted', 'void')),
+    PRIMARY KEY (trip, reservation)
+);
+CREATE TABLE IF NOT EXISTS boardings (
+    trip TEXT NOT NULL,
+    reservation TEXT NOT NULL,
+    occurrence TEXT NOT NULL,
+    seat TEXT NOT NULL,
+    arrival_id INTEGER NOT NULL REFERENCES arrivals (id),
+    PRIMARY KEY (trip, reservation),
+    FOREIGN KEY (trip, reservation) REFERENCES seating_assignments (trip, reservation)
+);
 '''
 
 
